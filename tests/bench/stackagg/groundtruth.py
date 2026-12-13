@@ -61,7 +61,6 @@ import sys
 import ida_auto
 import ida_funcs
 import ida_hexrays
-import ida_typeinf
 import idautils
 import idc
 

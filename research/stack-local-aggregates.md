@@ -932,6 +932,18 @@ A second pass (same day) added randomized invariant tests and found four more de
   by compiling the analysis sources with `/W4`; the project sources are now warning-clean at `/W4`
   (the only remaining warnings come from the IDA SDK headers).
 
+A third pass compiled the *whole* project with `/W4` (core, reference frontend, analysis, tests)
+and fixed what it found outside this feature: an uninitialized `success` in
+`CTypes::update_structural` (every reachable path assigns it, but an unhandled `BuiltIn` variant
+would have returned garbage), a loop variable shadowing a parameter in `StructuralType::join`, a
+shadowed `sz` in the serializer, a shadowed `sp` in the Ghidra-text lifter, an unused
+`last_colocated_is_self` whose condition was recomputed inline, and a `fopen` deprecation that is
+now silenced project-wide (`fopen_s` does not exist on the other platforms this builds for). The
+scripts were linted too: an invalid escape sequence in a `diff_oracle.py` docstring and three
+unused imports. `/w14061` reports unhandled enumerators in five core files; those are deliberate
+subset switches in ported code - `constant_folding` folds only some operators, and the clean `/W4`
+build shows none of them leaves a variable uninitialized.
+
 ### 11.9 Standard-library priors
 
 **The measurement that forces this.** `tests/bench/stl_probe.py` compiles 40 STL usages (one

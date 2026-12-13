@@ -16,10 +16,8 @@ Outputs: tests/bench/stl_probe/<variant>.exe + .pdb, results in tests/bench/stl_
 
 import argparse
 import csv
-import glob
 import json
 import os
-import re
 import shutil
 import subprocess
 import sys

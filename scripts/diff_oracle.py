@@ -31,7 +31,7 @@ def sh(cmd, cwd=None, env=None, timeout=600):
 
 
 def dot_semantics(text):
-    """Extract the type-graph structure from a GraphViz dump.
+    r"""Extract the type-graph structure from a GraphViz dump.
 
     The `.dot` file is a debugging visualisation emitted through Rust's `dot` crate, whose
     escaping and attribute spacing (`node[label=...]` vs `node [label=...]`, `\l` vs `\\l`) are
