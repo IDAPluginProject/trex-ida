@@ -188,7 +188,6 @@ bind_rebased_field(StructuralTypes& types,
                    const trex::Variable& arg,
                    size_t callee_func,
                    const std::optional<trex::Variable>& param,
-                   size_t param_position,
                    std::optional<uint64_t> extra_offset,
                    const AggregateTypes *aggregates,
                    const AggregateTypes *pre_aggregates,
@@ -313,10 +312,10 @@ bind_rebased_field(StructuralTypes& types,
         const std::optional<size_t> size = value_type->observed_size();
         if (!size.has_value() || *size == 0)
           continue;
-        const uint64_t offset = (uint64_t)entry.first.offset;
-        const auto it = smallest_at_offset.find(offset);
+        const uint64_t deref_offset = (uint64_t)entry.first.offset;
+        const auto it = smallest_at_offset.find(deref_offset);
         if (it == smallest_at_offset.end() || *size < it->second)
-          smallest_at_offset[offset] = *size;
+          smallest_at_offset[deref_offset] = *size;
       }
       for (const std::pair<const uint64_t, size_t> &entry : smallest_at_offset) {
         const size_t end = entry.first + entry.second;
@@ -368,8 +367,8 @@ bind_rebased_field(StructuralTypes& types,
               nested.push_back(field.first);
           }
           StructuralType &caller = types.types.get_mut(base_pointee);
-          for (uint64_t offset : nested)
-            caller.colocated_struct_fields.erase(offset);
+          for (uint64_t nested_offset : nested)
+            caller.colocated_struct_fields.erase(nested_offset);
         }
       }
       types.type_map[*param_ssa] = *base_index;
@@ -523,7 +522,7 @@ propagate(StructuralTypes& types,
       bool bound = false;
       if (s.args[i].has_value())
         bound = bind_rebased_field(types, s.caller, *s.args[i], *s.callee_func,
-                                   fi.params[i], i,
+                                   fi.params[i],
                                    i < s.arg_offsets.size() ? s.arg_offsets[i]
                                                             : std::optional<uint64_t>(),
                                    /*aggregates=*/nullptr, /*pre_aggregates=*/nullptr, stats,
@@ -638,7 +637,7 @@ rebase_field_arguments(StructuralTypes& types,
     for (size_t i = 0; i < count; ++i) {
       if (site.args[i].has_value()) {
         bind_rebased_field(types, site.caller, *site.args[i], *site.callee_func,
-                           iface.params[i], i,
+                           iface.params[i],
                            i < site.arg_offsets.size() ? site.arg_offsets[i]
                                                        : std::optional<uint64_t>(),
                            aggregates, pre_aggregates, stats, closure_stats);
@@ -655,7 +654,9 @@ run_trex_pipeline_interproc(const std::shared_ptr<const trex::Program>& program,
                             bool aggregate_sites,
                             bool global_closure,
                             Stats& stats,
-                            ClosureStats* closure_stats)
+                            ClosureStats* closure_stats,
+                            const std::vector<StackFrame>* frames,
+                            const StackAggregateOptions* stack_options)
 {
   InterprocResult out;
 
@@ -771,10 +772,155 @@ run_trex_pipeline_interproc(const std::shared_ptr<const trex::Program>& program,
   if (closure_stats != nullptr)
     *closure_stats = closure;
 
+  // ---------------------------------------------------------------- stack aggregates
+  // Runs after the aggregate phase, so the fields' structural types are final, and before
+  // serialization, so the recovered layouts reach the plan and the write-back.
+  std::vector<std::pair<ExternalVariable, Index>> extra_bindings;
+  if (frames != nullptr && !frames->empty() && structured != nullptr)
+  {
+    const StackAggregateOptions options =
+      stack_options != nullptr ? *stack_options : StackAggregateOptions{};
+
+    // Callee hints: a stack object that is only ever handed to helpers takes its layout from the
+    // helper's parameter pointee, which the inter-procedural pass may have recovered. The frontend's
+    // frame observations carry every argument that is a frame address, with its argument index -
+    // `CallSite::arg_pointees` only covers the literal `&local` spelling and measured empty on the
+    // STL corpus, because the address is materialised before the call.
+    std::vector<CalleeHint> hints;
+    {
+      std::map<size_t, const FunctionInterface*> iface_by_func;
+      for (const FunctionInterface& fi : interfaces)
+        iface_by_func[fi.func] = &fi;
+
+      std::map<std::pair<size_t, uint64_t>, std::vector<const CallSite*>> sites_of;
+      for (const CallSite& site : sites)
+        if (site.callee_func.has_value())
+          sites_of[std::make_pair(site.caller, site.callee_ea)].push_back(&site);
+
+      std::set<std::tuple<size_t, int64_t, std::string>> seen;
+      for (const StackFrame& frame : *frames)
+      {
+        for (const FrameCall& call : frame.calls)
+        {
+          if (call.frame_args.empty() || structured->ssa == nullptr)
+            continue;
+          ++out.stack_stats.callee_hint_sites;
+          const auto cit = sites_of.find(std::make_pair(frame.func_index, call.callee_ea));
+          if (cit == sites_of.end() || cit->second.empty())
+            continue;
+          ++out.stack_stats.callee_hint_callees;
+          const CallSite& site = *cit->second.front();
+          // The caller-side fallback below reads `site.args`, which is only meaningful for *this*
+          // call. With several calls to the same callee the sites cannot be told apart (a
+          // `FrameCall` carries the callee address, not the call site's IL address), so the
+          // fallback is used only when the pair is unambiguous.
+          const bool single_site = cit->second.size() == 1;
+          const auto iit = iface_by_func.find(*site.callee_func);
+          if (iit == iface_by_func.end())
+            continue;
+          ++out.stack_stats.callee_hint_ifaces;
+          const FunctionInterface& iface = *iit->second;
+
+          // Two places can know what the argument points at: the callee's parameter (what the
+          // helper does with it) and the caller's own argument variable (what the caller already
+          // knows about the address). Both are real recovered types, so both are sound hints.
+          auto pointee_of = [&](const Variable& v, size_t func) -> std::optional<Index> {
+            const auto ssa_vars = structured->ssa->get_all_matching_variables_for(v, func);
+            if (!ssa_vars.has_value())
+              return std::nullopt;
+            for (const auto& sv : *ssa_vars)
+            {
+              const std::optional<Index> type = structured->get_type_index(sv);
+              if (!type.has_value())
+                continue;
+              ++out.stack_stats.callee_hint_params;
+              const StructuralType* t = structured->get_type_from_index(*type);
+              if (t != nullptr && t->pointer_to.has_value())
+              {
+                ++out.stack_stats.callee_hint_pointees;
+                return t->pointer_to;
+              }
+            }
+            return std::nullopt;
+          };
+
+          for (const auto& fa : call.frame_args)
+          {
+            if (fa.first >= iface.params.size())
+              continue;
+            ++out.stack_stats.callee_hint_pointee_args;
+            std::optional<Index> pointee;
+            if (iface.params[fa.first].has_value())
+              pointee = pointee_of(*iface.params[fa.first], *site.callee_func);
+            if (!pointee.has_value() && single_site && fa.first < site.args.size()
+                && site.args[fa.first].has_value())
+              pointee = pointee_of(*site.args[fa.first], site.caller);
+            if (!pointee.has_value())
+              continue;
+            const std::tuple<size_t, int64_t, std::string> key(frame.func_index, fa.second,
+                                                               pointee->to_string());
+            if (!seen.insert(key).second)
+              continue;
+            CalleeHint hint;
+            hint.caller_func = frame.func_index;
+            hint.base_offset = fa.second;
+            hint.pointee_type = pointee;
+            hints.push_back(std::move(hint));
+          }
+        }
+      }
+    }
+
+    // Standard-library priors: a call to a mangled STL member proves which container its `this`
+    // argument is, and the container's layout is then a library fact. Only argument 0 is
+    // considered: `v.push_back(local)` passes the *element* by address at another index, and the
+    // size corroboration in the pass would reject it anyway.
+    std::vector<StlHint> stl_hints;
+    for (const StackFrame& frame : *frames)
+    {
+      for (const FrameCall& call : frame.calls)
+      {
+        if (call.callee.empty())
+          continue;
+        ++out.stack_stats.stl_hint_calls;
+        if (call.frame_args.empty())
+          continue;
+        ++out.stack_stats.stl_hint_frame_args;
+        const StlRecognition recognised = recognise_stl_callee(call.callee);
+        if (!recognised.matched || recognised.layout == nullptr)
+          continue;
+        ++out.stack_stats.stl_hint_recognised;
+        for (const auto& fa : call.frame_args)
+        {
+          if (fa.first != 0)
+            continue;
+          ++out.stack_stats.stl_hint_arg0;
+          StlHint hint;
+          hint.caller_func = frame.func_index;
+          hint.base_offset = fa.second;
+          hint.layout = recognised.layout;
+          hint.container = recognised.container;
+          hint.element = recognised.element;
+          hint.callee = call.callee;
+          hint.element_size = recognised.element_size;
+          hint.element_is_pointer = recognised.element_is_pointer;
+          stl_hints.push_back(std::move(hint));
+        }
+      }
+    }
+    out.stack_stats.stl_hints = stl_hints.size();
+
+    out.stack_aggregates = build_stack_aggregates(*frames, structured.get(), options,
+                                                  out.stack_stats, &hints, &stl_hints);
+    apply_stack_aggregates(*structured, out.stack_aggregates, options, out.stack_stats);
+    for (const StackBinding &b : stack_bindings(out.stack_aggregates, *frames))
+      extra_bindings.emplace_back(ExternalVariable(b.extvar), b.index);
+  }
+
   // ----------------------------------------------------------------
   // serialization
-  SerializableStructuralTypes<ExternalVariable> serializable =
-    serialize_structural_types(*structured, vars);
+  SerializableStructuralTypes<ExternalVariable> serializable = serialize_structural_types(
+    *structured, vars, extra_bindings.empty() ? nullptr : &extra_bindings);
 
   if (config().enable_type_rounding)
     round_up_to_c_types(serializable.types_mut());

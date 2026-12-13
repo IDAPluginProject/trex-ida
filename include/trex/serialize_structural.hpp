@@ -184,8 +184,14 @@ new_serializable_structural_types(std::map<Var, Index> varmap,
 /// and the external-variable map onto the serializable form, applying the
 /// size-restriction-based clone-and-chop when configured. Implemented in
 /// `src/trex/structural_serialize.cpp`.
+///
+/// `extra_bindings` binds external variables to type indexes that no IL variable resolves to (the
+/// stack-aggregate pass uses it: a frame slot has no SSA variable of the aggregate's width). The
+/// bindings bypass the size-restriction chop, which would otherwise cut an aggregate down to the
+/// lvar's own width. Passing `nullptr` (the default) keeps the output byte-identical.
 SerializableStructuralTypes<ExternalVariable>
 serialize_structural_types(const StructuralTypes &types,
-                           const std::optional<ILVariableMap> &vars);
+                           const std::optional<ILVariableMap> &vars,
+                           const std::vector<std::pair<ExternalVariable, Index>> *extra_bindings = nullptr);
 
 } // namespace trex

@@ -1037,8 +1037,8 @@ std::vector<std::vector<Instruction>> parse_pcode_listing(
           Instruction line2 = parse_pcode_line(std::string_view(addinsn), address_space_map);
           if ( line1.inputs[0].kind == VarKind::MachineAddress )
           {
-            Variable sp = line2.output;
-            aux_data.sp_fixups.push_back({ sp, line1.inputs[0].addr });
+            Variable sp_fix = line2.output;
+            aux_data.sp_fixups.push_back({ sp_fix, line1.inputs[0].addr });
           }
           else
           {

@@ -1,13 +1,17 @@
 # research/
 
-Research notes on **TRex's type rounding** — the phase that turns a recovered *structural type*
-(the behaviours a binary was observed to exhibit for a variable) into a **union of C primitive
-types**.
+Research notes on the two places where this repository goes beyond porting TRex: **type rounding** —
+the phase that turns a recovered *structural type* (the behaviours a binary was observed to exhibit
+for a variable) into a **union of C primitive types** — and **stack-local aggregate reconstruction**,
+the phase that recovers the structs and arrays a function keeps in its own stack frame.
 
 | File | Contents |
 |---|---|
 | [`type-rounding-algorithms.md`](type-rounding-algorithms.md) | The main note: the problem as implemented here, five concrete weaknesses of the current algorithm, a survey of the relevant literature (every citation fetched and checked), a specified replacement algorithm, and measurements from a prototype. |
 | [`prototype/`](prototype/) | The prototypes that produced the measurements: `rounding_bench.cpp` runs this repository's own `trex::round_up` unmodified next to an exact minimum-cover solver over the same capability model; `rounding_bb.cpp` adds the branch-and-bound search of note §4.4b and its verification modes. See [`prototype/README.md`](prototype/README.md) to build and run them; [`prototype/results.txt`](prototype/results.txt) and [`prototype/results_bb.txt`](prototype/results_bb.txt) are the captured outputs. |
+| [`stack-local-aggregates.md`](stack-local-aggregates.md) | Stack-local struct/array recovery: measured baseline, the signal that survives in `MMAT_LVARS` microcode, a TRex-style formalization (observations → constraint rules → phases → soundness and impossibility → configuration flags), an implementation plan (seams, data structures, write-back, verification), a log of what was re-checked, and §11: the implemented pass with its cost model, measured corpus results (exact partition vs the greedy split rule), the standard-library prior, the STL benchmark and known gaps. |
+| [`paper/stack-local-aggregates.typ`](paper/stack-local-aggregates.typ) | The conference-style paper: method, related work, formalisation, implementation, evaluation and ablations, with diagrams. Compile with `typst compile research/paper/stack-local-aggregates.typ`. |
+| [`paper/proofs/StackAggregates.lean`](paper/proofs/StackAggregates.lean) | The mechanised claims: no trace-only analysis can recover the object decomposition, the greedy same-start rule invents an unsupported value member, and every library prior tiles its object. Checked with `lean` 4.36. |
 
 ## Headline findings
 
@@ -44,6 +48,28 @@ types**.
    another's preserves the minimum *count* but not the *tightest* cover: solving the same
    objective over the reduced set (18 primitives) gives 3.9 more over-covered capabilities per
    type than over the full set (25). The precision objective must use the full primitive set.
+
+## Stack-local aggregates — headline findings
+
+1. **The information is in the microcode, not in the IL.** `MMAT_LVARS` still carries the object
+   base, the field offset (folded into the lvar reference), the stride (the constant multiplier),
+   the index variable, the access size and the loop bound. The lifter loses base *and* field
+   offset because `mop_a` wraps a `mop_l` whose `size == -1`, which falls back to
+   `UnderspecifiedOutputModification`; the co-location analysis then has no pointer-typed base.
+2. **Every stack row of `fixture.exe`'s `main` is a size-only placeholder** (`int128_t`,
+   `uint64_t`, `int32_t`): a row's `varnode(stack, off, width)` matches no instruction exactly, so
+   `serialize_structural_types` emits a type whose only content is its size.
+3. **Arrays are recoverable, including arrays of structs** (stride 16 with fields at 0/8/12), and
+   sized arrays already install — `T[N]` is parsed by the plan and the installer; only the printer
+   never emits it. `memcpy`/`memset` give extent and object identity but no element boundaries, and
+   their bodies must be suppressed or a 32-byte array shatters into fake 16-byte fields.
+4. **Hex-Rays's own lvar types are a prior, not a fact**: `uint32_t a[8]` becomes `_DWORD[10]`,
+   `struct S a[4]` becomes a 56-byte `_DWORD[14]` plus a stray 4-byte lvar.
+5. **`Deref{addr=(stack,off)}` is ambiguous** between "access at frame offset `off`" and "access at
+   the address spilled in slot `off`"; only the measured kind (the second) occurs in practice.
+6. **The problem is undecidable intra-procedurally** — struct-vs-array and merge-vs-split have
+   identical machine code — so the design merges only on evidence, requires stride evidence for
+   arrays, and exposes every assumption as a flag.
 
 ## Corrections to the earlier chat in this repository
 

@@ -375,7 +375,7 @@ bool update_structural(const CType &ctype,
     }
   }
 
-  bool success;
+  bool success = false;
   switch ( ctype.kind )
   {
     case CType::Kind::BuiltIn:

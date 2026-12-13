@@ -14,6 +14,11 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 # (MSVC and icx-cl need the flag; GCC and Clang enable exceptions by default and reject /EHsc.)
 add_compile_options($<$<OR:$<CXX_COMPILER_ID:MSVC>,$<CXX_COMPILER_ID:IntelLLVM>>:/EHsc>)
 
+# The core's log sink opens its file with `fopen`, which MSVC deprecates in favour of `fopen_s`.
+# `fopen_s` does not exist on the other platforms this project builds for, so the deprecation is
+# silenced project-wide instead - the plugin target already did this for itself.
+add_compile_definitions($<$<CXX_COMPILER_ID:MSVC>:_CRT_SECURE_NO_WARNINGS>)
+
 # The static libraries are linked into the plugin shared object, so their objects must be
 # position-independent: a no-op on Windows, required on Linux and macOS.
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)

@@ -146,6 +146,10 @@ struct StructuralType
   std::map<uint64_t, Index> colocated_struct_fields;
   /// Observed to be an array (this type refers to members).
   bool observed_array = false;
+  /// Number of elements, when the access pattern pinned it down (a constant loop bound, or the
+  /// largest constant index seen). `nullopt` is the normal case: TRex recovers arrayness, not
+  /// extent. The stack-aggregate pass sets it for a frame array whose trip count is known.
+  std::optional<size_t> array_element_count;
   /// The rest of the structural type must be ignored if set (IL-constant variable type).
   bool is_type_for_il_constant_variable = false;
 

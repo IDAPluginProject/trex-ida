@@ -159,6 +159,28 @@ RoundedTypeUnionMember rounded_idx_to_union_member(const RoundedIdx &ri)
   TREX_UNREACHABLE("RoundedIdx has unknown Primitive name %s", ri.name.c_str());
 }
 
+/// Whether the access pattern pinned both the element size and the element count down, so the
+/// array can be printed as `T[N]` instead of `T[]`.
+bool has_sized_array(const StructuralType &t)
+{
+  const std::optional<size_t> elem_size = t.observed_size();
+  return t.array_element_count.has_value() && elem_size.has_value() && *elem_size > 0;
+}
+
+/// `[]` or `[N]`, depending on whether the access pattern pinned the element count down.
+std::string array_suffix(const StructuralType &t)
+{
+  return has_sized_array(t) ? "[" + std::to_string(*t.array_element_count) + "]" : std::string("[]");
+}
+
+/// The CType for an array: a fixed array when the count is known, an unsized one otherwise.
+CType array_ctype(const StructuralType &t, const std::string &elem)
+{
+  if ( has_sized_array(t) )
+    return CType::make_fixed_array(elem, *t.observed_size(), *t.array_element_count);
+  return CType::make_unsized_array(elem);
+}
+
 } // namespace
 
 // ===========================================================================
@@ -267,10 +289,7 @@ std::string PrintableCTypes<ExtVar>::external_type_name_at(Index idx)
              "PrintableCTypes::external_type_name_at: no rounded types for index");
   const bool many_rounded = rounded_set->len() > 1;
 
-  if ( (!this_stype.colocated_struct_fields.empty()
-        && !structural_types_->index_eq(
-              this_stype.colocated_struct_fields.rbegin()->second, canon))
-       || many_rounded )
+  if ( (has_colocated && !last_colocated_is_self) || many_rounded )
   {
     std::string this_name = new_type_name();
     external_type_name_.insert(canon, this_name);
@@ -386,8 +405,8 @@ std::string PrintableCTypes<ExtVar>::external_type_name_at(Index idx)
   {
     if ( this_stype.observed_array )
     {
-      std::string this_name = head_name + "[]";
-      ctypes_.insert(this_name, CType::make_unsized_array(head_name));
+      std::string this_name = head_name + array_suffix(this_stype);
+      ctypes_.insert(this_name, array_ctype(this_stype, head_name));
       external_type_name_.insert(canon, this_name);
       return this_name;
     }
@@ -406,8 +425,8 @@ std::string PrintableCTypes<ExtVar>::external_type_name_at(Index idx)
       // Last field is the same as the struct → unsized array
       if ( this_stype.colocated_struct_fields.size() == 1 )
       {
-        std::string this_name = head_name + "[]";
-        ctypes_.insert(this_name, CType::make_unsized_array(head_name));
+        std::string this_name = head_name + array_suffix(this_stype);
+        ctypes_.insert(this_name, array_ctype(this_stype, head_name));
         external_type_name_.insert(canon, this_name);
         return this_name;
       }
@@ -423,8 +442,8 @@ std::string PrintableCTypes<ExtVar>::external_type_name_at(Index idx)
         {
           new_name = new_type_name();
         }
-        std::string this_name = new_name + "[]";
-        ctypes_.insert(this_name, CType::make_unsized_array(new_name));
+        std::string this_name = new_name + array_suffix(this_stype);
+        ctypes_.insert(this_name, array_ctype(this_stype, new_name));
         external_type_name_.insert(canon, this_name);
 
         // Build the struct for all fields except the last (the self-reference).

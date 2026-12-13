@@ -30,6 +30,8 @@
 #include <trex/inference_config.hpp>
 #include <trex/log.hpp>
 
+#include "ida_frame.hpp"
+
 namespace trex::ida {
 
 namespace {
@@ -85,8 +87,9 @@ bool is_real_ea(ea_t ea)
 class Lifter
 {
 public:
-  Lifter(mba_t *mba, std::string name, size_t function_index)
-    : mba_(mba), name_(std::move(name)), function_index_(function_index), ptr_size_(inf_is_64bit() ? 8 : 4)
+  Lifter(mba_t *mba, std::string name, size_t function_index, FrameObserver *observer = nullptr)
+    : mba_(mba), name_(std::move(name)), function_index_(function_index), observer_(observer),
+      ptr_size_(inf_is_64bit() ? 8 : 4)
   {
   }
 
@@ -278,6 +281,8 @@ private:
   mba_t *mba_;
   std::string name_;
   size_t function_index_;
+  /// Frame observer, when the caller wants stack-frame observations. Not owned.
+  FrameObserver *observer_ = nullptr;
   int ptr_size_;
 
   std::vector<Group> groups_;
@@ -1118,7 +1123,11 @@ void Lifter::lift_all()
 
       cur_key_ = key;
       cur_.clear();
+      if ( observer_ != nullptr )
+        observer_->observe(*mi);
       lift_insn(*mi);
+      if ( observer_ != nullptr )
+        observer_->attach(cur_);
       if ( cur_.empty() )
         emit_nop();
 
@@ -1395,6 +1404,8 @@ struct LiftedFunction
   /// Call interface and call sites for inter-procedural type propagation.
   trex::interproc::FunctionInterface interface;
   std::vector<trex::interproc::CallSite> interproc_sites;
+  /// Frame observations for the stack-aggregate analysis (collected while the mba is alive).
+  trex::interproc::StackFrame frame;
   mba_t *mba = nullptr;
   int fallback_count = 0;
   std::map<std::string, int> fallback_histogram;
@@ -1535,7 +1546,11 @@ IdaLiftResult lift_microcode(const IdaLiftOptions &options)
     lf.mba = mba;
 
     const auto t_lift = std::chrono::steady_clock::now();
-    Lifter lifter(mba, lf.name, lifted.size());
+    lf.frame.func_index = lifted.size();
+    lf.frame.func_name = lf.name;
+    FrameObserver observer(mba, lf.frame);
+    observer.prepare();
+    Lifter lifter(mba, lf.name, lifted.size(), &observer);
     lifter.lift_all();
     lifter.collect_variables(options.variables_only_args);
     result.lifting_seconds +=
@@ -1694,6 +1709,7 @@ IdaLiftResult lift_microcode(const IdaLiftOptions &options)
   {
     result.interfaces.push_back(lf.interface);
     result.calls.insert(result.calls.end(), lf.interproc_sites.begin(), lf.interproc_sites.end());
+    result.frames.push_back(lf.frame);
     for ( VariableRow &row : lf.rows )
     {
       std::string key = variable_key(row);

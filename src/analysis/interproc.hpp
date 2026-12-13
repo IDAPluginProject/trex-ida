@@ -28,6 +28,8 @@
 #include <trex/pipeline.hpp>
 #include <trex/structural.hpp>
 
+#include "stack_aggregates.hpp"
+
 namespace trex::interproc {
 
 /// Machine address of an unknown callee (an indirect call IDA could not resolve).
@@ -118,9 +120,16 @@ struct InterprocResult
   bool closure_ran = false;          ///< the opt-in global layout closure completed
   Stats stats;
   ClosureStats closure_stats;
+  /// Aggregates recovered from the functions' own stack frames (empty when no frames were given).
+  std::vector<StackAggregate> stack_aggregates;
+  StackAggregateStats stack_stats;
 };
 
 /// Run inference + inter-procedural propagation + serialization for a lifted program.
+///
+/// `frames` are the frontend's stack-frame observations; when given, the stack-aggregate pass runs
+/// after the aggregate phase and before serialization. `stack_options` defaults to the pass's own
+/// defaults; `stack_stats` is optional.
 InterprocResult run_trex_pipeline_interproc(
     const std::shared_ptr<const trex::Program> &program,
     const std::optional<trex::ILVariableMap> &vars,
@@ -129,6 +138,8 @@ InterprocResult run_trex_pipeline_interproc(
     bool aggregate_sites,
     bool global_closure,
     Stats &stats,
-    ClosureStats *closure_stats = nullptr);
+    ClosureStats *closure_stats = nullptr,
+    const std::vector<StackFrame> *frames = nullptr,
+    const StackAggregateOptions *stack_options = nullptr);
 
 } // namespace trex::interproc

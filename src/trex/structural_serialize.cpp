@@ -103,10 +103,10 @@ Index get_equivalent_index_with_restricted_aggregate_size(
         newtyp.upper_bound_size = upper_bound_size;
 
         std::set<size_t> copies;
-        for ( size_t sz : newtyp.copy_sizes )
+        for ( size_t copy_sz : newtyp.copy_sizes )
         {
-          if ( sz <= upper_bound_size )
-            copies.insert(sz);
+          if ( copy_sz <= upper_bound_size )
+            copies.insert(copy_sz);
         }
         newtyp.copy_sizes = copies;
 
@@ -263,7 +263,8 @@ Index get_equivalent_index_with_restricted_aggregate_size(
 
 SerializableStructuralTypes<ExternalVariable> serialize_structural_types(
     const StructuralTypes &self,
-    const std::optional<ILVariableMap> &vars)
+    const std::optional<ILVariableMap> &vars,
+    const std::vector<std::pair<ExternalVariable, Index>> *extra_bindings)
 {
   using il_var = ::trex::Variable;
 
@@ -475,9 +476,16 @@ SerializableStructuralTypes<ExternalVariable> serialize_structural_types(
   }
 
   // ------------------------------------------------------------------ build the result
+  std::vector<std::tuple<ExternalVariable, size_t, Index>> extra_list;
+  if ( extra_bindings != nullptr )
+    for ( const auto &b : *extra_bindings )
+      extra_list.emplace_back(b.first, (size_t)0, b.second);
+
   std::vector<Index *> roots;
-  roots.reserve(var_type_list.size());
+  roots.reserve(var_type_list.size() + extra_list.size());
   for ( auto &entry : var_type_list )
+    roots.push_back(&std::get<2>(entry));
+  for ( auto &entry : extra_list )
     roots.push_back(&std::get<2>(entry));
 
   Container<StructuralType> types = self.types.deep_clone(roots);
@@ -527,6 +535,13 @@ SerializableStructuralTypes<ExternalVariable> serialize_structural_types(
       }
     }
   }
+
+  // Bindings that bypass the size-restriction chop: an aggregate that covers more than the lvar's
+  // own width must not be cut down to that width. An explicit binding *replaces* whatever the
+  // variable resolved to - the whole point of the seam is to override the size-only placeholder
+  // (`padding[40]`) that an aggregate-sized stack slot otherwise gets.
+  for ( auto &entry : extra_list )
+    varmap[std::get<0>(entry)] = std::get<2>(entry);
 
   IndexMap<std::string> type_names;
   return new_serializable_structural_types(varmap, type_names, std::move(types));

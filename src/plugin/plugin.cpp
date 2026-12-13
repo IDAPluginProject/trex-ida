@@ -571,6 +571,8 @@ struct LastRun
   std::string structural_text;
   std::string c_like_text;
   std::string report_tsv;
+  std::string stack_report_tsv;  ///< recovered stack aggregates, one row per aggregate
+  std::string frame_report_tsv;  ///< every observed frame access, one row per access
   std::vector<trex::ida::VariableRow> rows;  ///< per-variable widths and IDA base types
 
   std::optional<trex::SerializableStructuralTypes<trex::ExternalVariable>> types;
@@ -717,6 +719,108 @@ void export_run(const LastRun &run)
   write_text_file(base + ".trex.structural", run.structural_text);
   write_text_file(base + ".trex.c", run.c_like_text);
   write_text_file(base + ".trex.vars.tsv", run.report_tsv);
+  if ( !run.stack_report_tsv.empty() )
+    write_text_file(base + ".trex.stack.tsv", run.stack_report_tsv);
+  if ( !run.frame_report_tsv.empty() )
+    write_text_file(base + ".trex.frame.tsv", run.frame_report_tsv);
+}
+
+/// One row per recovered stack aggregate: function, base offset, size, hypothesis, element
+/// size/count, evidence bits, confidence, the lvars it covers and the member layout as
+/// `offset:size:pad` triples separated by `;`.
+std::string build_stack_report_tsv(const std::vector<trex::interproc::StackAggregate> &aggregates)
+{
+  std::string out = "func_ea\tfunc\tbase\tsize\thypothesis\telem_size\telem_count\tevidence\t"
+                    "confidence\tapprox\tspeculative\ttype_size\tlvars\tfields\tstl_prior\t"
+                    "container\n";
+  char buf[1024];
+  for ( const trex::interproc::StackAggregate &a : aggregates )
+  {
+    std::string fields;
+    for ( const trex::interproc::StackField &f : a.fields )
+    {
+      if ( !fields.empty() )
+        fields += ';';
+      fields += std::to_string(f.offset) + ":" + std::to_string(f.size)
+             + (f.is_padding ? ":pad" : ":val");
+    }
+    std::string lvars;
+    for ( int idx : a.lvar_indices )
+    {
+      if ( !lvars.empty() )
+        lvars += ',';
+      lvars += std::to_string(idx);
+    }
+    // The size of the type that would be emitted, which is not the region size: an array's type is
+    // `elem_size * elem_count`, and a struct's is the sum of its members (the greedy split rule
+    // truncates the unobserved tail, so the two differ).
+    uint32_t type_size = 0;
+    if ( a.elem_size > 0 && a.elem_count > 0 )
+      type_size = a.elem_size * a.elem_count;
+    else
+      for ( const trex::interproc::StackField &f : a.fields )
+        type_size += f.size;
+    const char *hypothesis = "blob";
+    switch ( a.hypothesis )
+    {
+      case trex::interproc::StackHypothesis::Struct: hypothesis = "struct"; break;
+      case trex::interproc::StackHypothesis::Array: hypothesis = "array"; break;
+      case trex::interproc::StackHypothesis::ArrayOfStruct: hypothesis = "array_of_struct"; break;
+      case trex::interproc::StackHypothesis::Blob: hypothesis = "blob"; break;
+    }
+    // Assembled rather than formatted into a fixed buffer: the member list of a wide region and a
+    // mangled function name can both be long, and a truncated row would corrupt the report.
+    qsnprintf(buf, sizeof(buf), "%llX\t", (unsigned long long)a.func_ea);
+    out += buf;
+    out += a.func_name;
+    qsnprintf(buf, sizeof(buf), "\t%lld\t%u\t%s\t%u\t%u\t%u\t%.2f\t%d\t%d\t%u\t",
+              (long long)a.base_offset, a.size, hypothesis, a.elem_size, a.elem_count, a.evidence,
+              a.confidence, a.layout_approximate ? 1 : 0, a.extent_speculative ? 1 : 0, type_size);
+    out += buf;
+    out += lvars;
+    out += "\t";
+    out += fields;
+    out += a.from_stl_prior ? "\t1\t" : "\t0\t";
+    out += a.stl_container;
+    out += "\n";
+  }
+  return out;
+}
+
+/// One row per observed frame access. This is the raw evidence the aggregate pass works from; the
+/// benchmark uses it to tell "no evidence in this function" apart from "wrong layout".
+std::string build_frame_report_tsv(const std::vector<trex::interproc::StackFrame> &frames)
+{
+  std::string out = "func_ea\tfunc\tbase\tfield\tsize\tkind\tstride\tindex_const\thas_index\t"
+                    "index_bound\tlvar_idx\n";
+  char buf[128];
+  for ( const trex::interproc::StackFrame &frame : frames )
+  {
+    for ( const trex::interproc::FrameAccess &a : frame.accesses )
+    {
+      const char *kind = "direct_read";
+      switch ( a.kind )
+      {
+        case trex::interproc::FrameAccessKind::DirectRead: kind = "direct_read"; break;
+        case trex::interproc::FrameAccessKind::DirectWrite: kind = "direct_write"; break;
+        case trex::interproc::FrameAccessKind::AddressTaken: kind = "address_taken"; break;
+        case trex::interproc::FrameAccessKind::CallAddress: kind = "call_address"; break;
+        case trex::interproc::FrameAccessKind::BulkWrite: kind = "bulk_write"; break;
+        case trex::interproc::FrameAccessKind::BulkRead: kind = "bulk_read"; break;
+      }
+      // The function name is a possibly long C++ mangled name, so the row is assembled instead of
+      // formatted into a fixed buffer: a truncated row would silently corrupt the benchmark input.
+      qsnprintf(buf, sizeof(buf), "%llX\t", (unsigned long long)frame.func_ea);
+      out += buf;
+      out += frame.func_name;
+      qsnprintf(buf, sizeof(buf), "\t%lld\t%lld\t%u\t%s\t%lld\t%lld\t%d\t%lld\t%d\n",
+                (long long)a.base_offset, (long long)a.field_offset, a.size, kind,
+                (long long)a.stride.value_or(0), (long long)a.index_const.value_or(0),
+                a.has_index ? 1 : 0, (long long)a.index_bound.value_or(0), a.lvar_idx);
+      out += buf;
+    }
+  }
+  return out;
 }
 
 /// Run the inference over the given functions. Returns true when a fresh result is available
@@ -854,16 +958,45 @@ bool run_inference(const std::vector<func_t *> &functions)
     g_global_closure = false;
   msg("[trexida] global layout closure: %s\n", g_global_closure ? "on" : "off");
 
+  // Stack-aggregate analysis: on by default, `TREXIDA_STACK_AGGREGATES=0` turns it off.
+  trex::interproc::StackAggregateOptions stack_options;
+  {
+    qstring value;
+    if ( qgetenv("TREXIDA_STACK_AGGREGATES", &value) && !value.empty()
+      && std::string(value.c_str()) == "0" )
+      stack_options.enabled = false;
+    if ( qgetenv("TREXIDA_STACK_MERGE_LVARS", &value) && !value.empty()
+      && std::string(value.c_str()) != "0" )
+      stack_options.merge_adjacent_lvars = true;
+    if ( qgetenv("TREXIDA_STACK_TRUST_LVAR_BOUNDS", &value) && !value.empty()
+      && std::string(value.c_str()) != "0" )
+      stack_options.require_stride_evidence = false;
+    if ( qgetenv("TREXIDA_STACK_GREEDY_LAYOUT", &value) && !value.empty()
+      && std::string(value.c_str()) != "0" )
+      stack_options.greedy_layout = true;
+    if ( qgetenv("TREXIDA_STACK_DEBUG", &value) && !value.empty()
+      && std::string(value.c_str()) != "0" )
+      stack_options.debug_regions = true;
+    if ( qgetenv("TREXIDA_STACK_ZERO_WRITE_PADDING", &value) && !value.empty()
+      && std::string(value.c_str()) != "0" )
+      stack_options.zero_write_is_padding = true;
+  }
+  const bool stack_enabled = stack_options.enabled && !lifted.frames.empty();
+
   const bool ip_enabled = g_interproc && !sites.empty();
+  // The stack pass lives in the inter-procedural entry point, so a program with no call sites
+  // still has to go through it - with an empty site list, which propagates nothing.
+  const std::vector<trex::interproc::CallSite> no_sites;
   trex::TrexPipelineResult res;
   trex::interproc::InterprocResult ir;
-  if ( ip_enabled )
+  if ( ip_enabled || stack_enabled )
   {
     ir = trex::interproc::run_trex_pipeline_interproc(
-      lifted.program, vars, lifted.interfaces, sites, /*aggregate_sites=*/true,
-      g_global_closure, ip_stats);
+      lifted.program, vars, lifted.interfaces, ip_enabled ? sites : no_sites,
+      /*aggregate_sites=*/true, g_global_closure, ip_stats, nullptr,
+      stack_enabled ? &lifted.frames : nullptr, &stack_options);
     res = std::move(ir.pipeline);
-    ip_ran = ir.propagated;
+    ip_ran = ip_enabled && ir.propagated;
   }
   else
   {
@@ -914,6 +1047,54 @@ bool run_inference(const std::vector<func_t *> &functions)
   run.structured_types = res.structured_types;
   run.types = std::move(res.types);
   run.report_tsv = build_report_tsv(lifted.report, run.types);
+  if ( stack_enabled )
+  {
+    run.stack_report_tsv = build_stack_report_tsv(ir.stack_aggregates);
+    run.frame_report_tsv = build_frame_report_tsv(lifted.frames);
+    if ( !ir.stack_stats.debug_rows.empty() )
+    {
+      std::string text = "func\twhat\n";
+      for ( const std::string &row : ir.stack_stats.debug_rows )
+        text += row + "\n";
+      write_text_file(export_base_path() + ".trex.stackdebug.tsv", text);
+    }
+    msg("[trexida] stack aggregates: %d aggregate(s) from %d frame(s) / %d region(s) "
+        "(%d field(s), %d padding, %d array(s), %d array-of-struct(s), %d suppressed access(es), "
+        "%d evidence-free merge(s), %d overlapping region(s)/%d aggregate(s) dropped, "
+        "%d injection failure(s))\n",
+        (int)ir.stack_aggregates.size(),
+        (int)ir.stack_stats.frames,
+        (int)ir.stack_stats.regions,
+        (int)ir.stack_stats.fields,
+        (int)ir.stack_stats.padding_fields,
+        (int)ir.stack_stats.arrays,
+        (int)ir.stack_stats.array_of_structs,
+        (int)ir.stack_stats.suppressed_accesses,
+        (int)ir.stack_stats.evidence_free_merges,
+        (int)ir.stack_stats.overlapping_regions_dropped,
+        (int)ir.stack_stats.overlapping_aggregates_dropped,
+        (int)ir.stack_stats.injection_failures);
+    msg("[trexida] stack callee hints: %d region(s), %d field(s) taken from a callee's pointee "
+        "(%d call(s), %d callee(s), %d interface(s), %d &local arg(s), %d param type(s), "
+        "%d pointer param(s))\n",
+        (int)ir.stack_stats.callee_hinted_regions,
+        (int)ir.stack_stats.callee_hinted_fields,
+        (int)ir.stack_stats.callee_hint_sites,
+        (int)ir.stack_stats.callee_hint_callees,
+        (int)ir.stack_stats.callee_hint_ifaces,
+        (int)ir.stack_stats.callee_hint_pointee_args,
+        (int)ir.stack_stats.callee_hint_params,
+        (int)ir.stack_stats.callee_hint_pointees);
+    msg("[trexida] stack STL prior: %d aggregate(s) from %d hint(s) (%d named call(s), "
+        "%d with a frame argument, %d recognised as a container member, %d with the object at "
+        "argument 0)\n",
+        (int)ir.stack_stats.stl_prior_aggregates,
+        (int)ir.stack_stats.stl_hints,
+        (int)ir.stack_stats.stl_hint_calls,
+        (int)ir.stack_stats.stl_hint_frame_args,
+        (int)ir.stack_stats.stl_hint_recognised,
+        (int)ir.stack_stats.stl_hint_arg0);
+  }
   run.rows = lifted.report;
   run.functions_lifted = lifted.functions_lifted;
   run.functions_failed = lifted.functions_failed;

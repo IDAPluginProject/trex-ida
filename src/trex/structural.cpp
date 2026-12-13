@@ -600,12 +600,12 @@ std::optional<StructuralType> StructuralType::join(StructuralType other,
       // maps on the first offset mismatch, which is what erases partial STL layouts during
       // inter-procedural propagation.
       std::map<uint64_t, Index> merged = std::move(colocated_struct_fields);
-      for ( const std::pair<const uint64_t, Index> &other : op_colocated_struct_fields )
+      for ( const std::pair<const uint64_t, Index> &entry : op_colocated_struct_fields )
       {
-        const auto existing = merged.find(other.first);
+        const auto existing = merged.find(entry.first);
         if ( existing == merged.end() )
         {
-          merged.emplace(other.first, other.second);
+          merged.emplace(entry.first, entry.second);
           continue;
         }
         bool clone_and_join = dynamic_variable::if_var_set(
@@ -613,9 +613,9 @@ std::optional<StructuralType> StructuralType::join(StructuralType other,
             [&] { return true; },
             [&] { return !trex::config().direct_join_struct_fields_rather_than_clone_and_join; });
         if ( clone_and_join )
-          existing->second = delayed_joiner.schedule_clone_and_join(existing->second, other.second);
+          existing->second = delayed_joiner.schedule_clone_and_join(existing->second, entry.second);
         else
-          delayed_joiner.schedule(existing->second, other.second);
+          delayed_joiner.schedule(existing->second, entry.second);
       }
       colocated_struct_fields = std::move(merged);
     }
@@ -694,6 +694,11 @@ std::optional<StructuralType> StructuralType::join(StructuralType other,
   }
 
   observed_array = observed_array || op_observed_array;
+  // Two observations of an array with different lengths: the join is an array of at least the
+  // longer one.
+  if ( other.array_element_count.has_value()
+    && (!array_element_count.has_value() || *other.array_element_count > *array_element_count) )
+    array_element_count = other.array_element_count;
 
   return std::nullopt;
 }
@@ -740,6 +745,7 @@ bool operator==(const StructuralType &a, const StructuralType &b)
       && a.observed_code == b.observed_code
       && a.colocated_struct_fields.size() == b.colocated_struct_fields.size()
       && a.observed_array == b.observed_array
+      && a.array_element_count == b.array_element_count
       && a.is_type_for_il_constant_variable == b.is_type_for_il_constant_variable;
 }
 

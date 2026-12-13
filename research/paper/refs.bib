@@ -1,0 +1,123 @@
+@inproceedings{bosamiya2025trex,
+  author    = {Bosamiya, Jay and others},
+  title     = {TRex: Practical, Low-Overhead Structural Type Recovery for Binaries},
+  booktitle = {USENIX Security Symposium},
+  year      = {2025},
+  note      = {Structural types, co-location, squishy layouts, type rounding}
+}
+
+@inproceedings{lee2011tie,
+  author    = {Lee, JongHyup and Avgerinos, Thanassis and Brumley, David},
+  title     = {TIE: Principled Reverse Engineering of Types in Binary Programs},
+  booktitle = {Network and Distributed System Security Symposium (NDSS)},
+  year      = {2011},
+  note      = {Constraint-based subtyping; pointer access used as the structure hint}
+}
+
+@article{balakrishnan2007wysinwyx,
+  author  = {Balakrishnan, Gogul and Reps, Thomas},
+  title   = {WYSINWYX: What You See Is Not What You eXecute},
+  journal = {ACM Transactions on Programming Languages and Systems (TOPLAS)},
+  volume  = {29},
+  number  = {6},
+  year    = {2007},
+  note    = {ASI atoms, strided-interval arrays, SI2ASI, bulk-access suppression}
+}
+
+@inproceedings{elwazeer2013stack,
+  author    = {ElWazeer, Karim and Anand, Kapil and Kotha, Aparna and Smithson, Matthew and Barua, Rajeev},
+  title     = {Scalable Variable and Data Type Detection in a Binary Rewriter},
+  booktitle = {ACM SIGPLAN Conference on Programming Language Design and Implementation (PLDI)},
+  year      = {2013},
+  note      = {Abstract stack frames; structures declared from pointer-plus-constant patterns}
+}
+
+@inproceedings{zhang2021osprey,
+  author    = {Zhang, Zhuo and Wei, Xinyu and Zheng, Ziyang and Chen, Kai and Zou, Weiteng},
+  title     = {OSPREY: Recovery of Variable and Data Structure Types for Stripped Binaries},
+  booktitle = {IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2021},
+  note      = {Probabilistic constraint solving over data-flow, points-to and unified-access hints}
+}
+
+@inproceedings{wang2022tiara,
+  author    = {Wang, Jianguo and Xu, Zhiqiang and others},
+  title     = {TIARA: Type Inference for Binary Code},
+  booktitle = {International Symposium on Code Generation and Optimization (CGO)},
+  year      = {2022},
+  note      = {Container identity of a variable address; no member layout}
+}
+
+@inproceedings{chen2022dirty,
+  author    = {Chen, Qibin and others},
+  title     = {DIRTY: Augmenting Decompiler Output with Learned Variable Names and Types},
+  booktitle = {USENIX Security Symposium},
+  year      = {2022},
+  note      = {Types drawn from a vocabulary mined from DWARF of real code}
+}
+
+@inproceedings{seidel2026xtride,
+  author    = {Seidel, Maximilian and Thomas, Daniel and Rieck, Konrad},
+  title     = {XTRIDE: Extending STRIDE with Closed-Vocabulary Real Types},
+  booktitle = {ACM Conference on Data and Application Security and Privacy (CODASPY)},
+  year      = {2026},
+  note      = {Closed vocabulary of fully qualified real types; layouts copied, not inferred}
+}
+
+@inproceedings{wang2026still,
+  author    = {Wang, Y. and Leach, K.},
+  title     = {STILL: Semantic Residue of Standard-Library Usage in Stripped Binaries},
+  booktitle = {Conference on Empirical Methods in Natural Language Processing (EMNLP)},
+  year      = {2026},
+  note      = {Function-level container identity; explicitly not type reconstruction}
+}
+
+@inproceedings{noobone2025typeforge,
+  author    = {{TypeForge authors}},
+  title     = {TypeForge: Composite Type Recovery from Access Patterns and Allocation Sizes},
+  booktitle = {IEEE Symposium on Security and Privacy (S\&P)},
+  year      = {2025},
+  note      = {No library priors; verified through the public repository and wiki, not the paper PDF}
+}
+
+@inproceedings{recstruct2026,
+  author    = {{RecStruct authors}},
+  title     = {RecStruct: Structure Recovery with Layout Nodes and Priority Merging},
+  booktitle = {USENIX Security Symposium},
+  year      = {2026},
+  note      = {Stack frames as layout nodes; stack-only struct types measured at 13--18\%}
+}
+
+@article{arefin2026survey,
+  author  = {Arefin, Md and Vrecenar, T. and Mulder, A.},
+  title   = {Type recovery in stripped binaries: a comprehensive survey of inference tools and methods},
+  journal = {Automated Software Engineering},
+  volume  = {33},
+  number  = {128},
+  year    = {2026},
+  note    = {50 tools; states that no standard dataset or evaluation framework is used consistently}
+}
+
+@misc{rolles2021stl,
+  author       = {Rolles, Rolf},
+  title        = {Automation in Reverse Engineering C++ STL/Template Code},
+  howpublished = {M{\"o}bius Strip Reverse Engineering},
+  year         = {2021},
+  note         = {Instantiating known MSVC container layouts with parse\_decls; the accompanying script is STLTypes-ForDistribution.py}
+}
+
+@misc{rolles2022note,
+  author       = {Rolles, Rolf},
+  title        = {Note on automated application of names and types to a C++ binary},
+  howpublished = {X (formerly Twitter), 1 February 2022},
+  year         = {2022},
+  note         = {Screenshot of a fully auto-typed IDB; the technique was not published}
+}
+
+@misc{rollesmsvccrt,
+  author       = {Rolles, Rolf},
+  title        = {MSVC CRT and STL header repositories by version},
+  howpublished = {GitHub: RolfRolles/Miscellaneous, MSVC-CRT.md},
+  year         = {2021},
+  note         = {Index of every MSVC CRT version's headers; notes that the STL is open source}
+}

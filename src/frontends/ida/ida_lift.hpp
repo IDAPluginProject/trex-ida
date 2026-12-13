@@ -20,6 +20,7 @@
 #include <vector>
 
 #include <analysis/interproc.hpp>
+#include <analysis/stack_frame.hpp>
 #include <trex/il.hpp>
 
 namespace trex::ida {
@@ -86,6 +87,8 @@ struct IdaLiftResult
   /// with its caller-side argument/result variables. Consumed by `trex::interproc::propagate`.
   std::vector<trex::interproc::FunctionInterface> interfaces;
   std::vector<trex::interproc::CallSite> calls;
+  /// Frame observations per lifted function, for the stack-aggregate analysis.
+  std::vector<trex::interproc::StackFrame> frames;
   /// Machine entry address of every function in `program->functions` (including the external-callee
   /// stubs), so a call site's `callee_ea` can be resolved to a function index.
   std::map<ea_t, size_t> function_index;

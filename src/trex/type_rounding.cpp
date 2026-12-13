@@ -1012,6 +1012,7 @@ void round_up_to_c_types(Container<StructuralType> &stypes)
             || config().collapse_union_of_signed_and_unsigned_ints);
     const std::optional<Index> orig_pointer_to = stype.pointer_to;
     const bool orig_observed_array = stype.observed_array;
+    const std::optional<size_t> orig_array_count = stype.array_element_count;
     const bool orig_il_constant = stype.is_type_for_il_constant_variable;
     const std::map<uint64_t, Index> orig_colocated =
         may_rewrite ? stype.colocated_struct_fields : std::map<uint64_t, Index>();
@@ -1071,6 +1072,8 @@ void round_up_to_c_types(Container<StructuralType> &stypes)
       stype.colocated_struct_fields = orig_colocated;
     }
     stype.observed_array = stype.observed_array || orig_observed_array;
+    if (!stype.array_element_count.has_value())
+      stype.array_element_count = orig_array_count;
     stype.is_type_for_il_constant_variable =
         stype.is_type_for_il_constant_variable || orig_il_constant;
 
