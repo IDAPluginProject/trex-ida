@@ -3,7 +3,7 @@
   "plugin": {
     "name": "trexida",
     "entryPoint": "trexida",
-    "version": "1.6.0",
+    "version": "1.7.0",
     "idaVersions": ">=9.2",
     "platforms": [
       "windows-x86_64",

@@ -13,9 +13,9 @@ The archive is "fat": it holds one binary per platform next to a single `ida-plu
 (https://docs.hex-rays.com/developer/publishing-plugins/concepts/plugin-packaging-and-format).
 Only the platforms whose binary is passed are declared in the archived `platforms`.
 
-    python scripts/package_plugin.py --ida-minor 9.4 --out dist/trexida-1.6.0-ida9.4.zip \\
+    python scripts/package_plugin.py --ida-minor 9.4 --out dist/trexida-1.7.0-ida9.4.zip \\
         --binary build-win/trexida.dll --binary build-linux/trexida.so \\
-        --binary build-macos/trexida.dylib [--tag v1.6.0]
+        --binary build-macos/trexida.dylib [--tag v1.7.0]
 
 The version is taken from src/trex/version.cpp, so the archive can never disagree with the plugin
 it carries. Standard library only.

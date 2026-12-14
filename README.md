@@ -147,7 +147,7 @@ loaded the deploy step fails with `Error copying file … to <IDADIR>/plugins/`.
 
 1. Copy `trexida.dll` into `<IDADIR>\plugins\`, or into
    `%APPDATA%\Hex-Rays\IDA Pro\plugins\` for a single-user install.
-2. Start IDA and open a database. The log line `[trexida] loaded v1.6.0 (built …)` and the
+2. Start IDA and open a database. The log line `[trexida] loaded v1.7.0 (built …)` and the
    `Edit/Plugins/TRex` submenu confirm the plugin is active.
 
 Replacing the DLL needs a fresh IDA process: the loaded image stays mapped until the instance
@@ -333,7 +333,7 @@ applied variable refers to an aggregate that is not itself installed.
 | Write-back | `python tests\e2e\test_apply.py` | A second IDA session enumerates the database's user lvar settings and finds the trex-written types. |
 | Native local types | `python tests\e2e\test_local_types.py` | A second IDA session opens the type library: the aggregates are there, `field_<decimal>` members sit at their decimal byte offset, members do not overlap, gap members span exactly the bytes they cover, and at least one variable is typed by an aggregate from the library. |
 | Inter-procedural | `python tests\e2e\test_interproc.py` | With propagation on, `pass`, `use_a` and `use_b` share one aggregate pointer type; with `TREXIDA_INTERPROC=0` they stay per-function. |
-| Plugin archive | `python scripts\package_plugin.py --ida-minor 9.4 --binary build-msvc\trexida.dll --out dist\trexida-1.6.0-ida9.4.zip` | The archive holds `ida-plugin.json` and the binaries at its root, the metadata names the plugin for that IDA minor and pins `idaVersions` to it, `platforms` matches the binaries shipped, and the version matches the plugin's own. |
+| Plugin archive | `python scripts\package_plugin.py --ida-minor 9.4 --binary build-msvc\trexida.dll --out dist\trexida-1.7.0-ida9.4.zip` | The archive holds `ida-plugin.json` and the binaries at its root, the metadata names the plugin for that IDA minor and pins `idaVersions` to it, `platforms` matches the binaries shipped, and the version matches the plugin's own. |
 | Everything | `python scripts\verify_all.py` | All of the above (`--skip-build` reuses the existing `build-icx` binaries). |
 
 The end-to-end drivers need an installed IDA: they use `IDADIR` when set, otherwise the default
